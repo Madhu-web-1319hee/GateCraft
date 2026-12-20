@@ -11,7 +11,7 @@ Live Demo
 https://madhu-web-1319hee.github.io/GateCraft/
 
 GitHub Repository
-https://github.com/Madhu-web-1319hee/GateCraft/blob/main/index.html
+https://github.com/Madhu-web-1319hee/GateCraft
 
 Features
 
