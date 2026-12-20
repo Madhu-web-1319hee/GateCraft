@@ -125,7 +125,15 @@ function draw(){
   el.append(name,detail,state);
   if(g.type!=="LED")el.append(output,document.createTextNode(" OUT"));
   input.addEventListener("click",e=>{e.stopPropagation();if(selectedOutput&&selectedOutput!==g.id){if(!wires.some(w=>w.from===selectedOutput&&w.to===g.id)){wires.push({from:selectedOutput,to:g.id});say("Wire connected");}selectedOutput=null;draw();}});
-  output.addEventListener("click",e=>{e.stopPropagation();if(g.type!=="LED"){selectedOutput=g.id;say("Output selected. Now click another gate's input pin.");}});
+  output.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  e.stopPropagation();
+
+  if (g.type !== "LED") {
+    selectedOutput = g.id;
+    say("Output selected. Now click another gate's input pin.");
+  }
+});
   if(g.type==="INPUT")el.addEventListener("dblclick",()=>{g.value=1-g.value;g.out=g.value;draw();say("Input changed to "+g.value);});
   el.addEventListener("pointerdown",e=>{
    if(e.target.classList.contains("pin"))return;
