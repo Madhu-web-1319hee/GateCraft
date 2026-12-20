@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GateCraft - Digital Logic Simulator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101722;color:#e8eef8;font-family:Arial,sans-serif}
+header{padding:17px;background:#1b293b;border-bottom:2px solid #3c536f}
+h1{margin:0;color:#73e3b0;font-size:25px}
+header p{margin:6px 0 0;color:#aabbd0}
+main{padding:15px;max-width:1200px;margin:auto}
+.toolbar,.controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button,select{padding:10px 13px;border:1px solid #526782;border-radius:6px;background:#263b53;color:white;cursor:pointer}
+button:hover{background:#365474}
+button.active{background:#16865e}
+#board{height:570px;position:relative;overflow:auto;background-color:#111c2a;background-image:radial-gradient(#40516a 1px,transparent 1px);background-size:22px 22px;border:1px solid #53657c;border-radius:9px}
+#workspace{position:relative;width:1100px;height:800px}
+#wireLayer{position:absolute;inset:0;width:1100px;height:800px;pointer-events:none}
+.wire{stroke:#91a9c8;stroke-width:3;fill:none;pointer-events:stroke;cursor:pointer}
+.wire:hover{stroke:#ffcb68;stroke-width:5}
+.gate{position:absolute;width:115px;min-height:75px;padding:10px;background:#263b53;border:2px solid #7290b2;border-radius:8px;text-align:center;cursor:grab;z-index:2}
+.gate strong{display:block;font-size:15px;margin-bottom:8px}
+.gate small{color:#c2d0df}
+.gate .state{display:block;margin-top:6px;color:#71e5aa;font-weight:bold}
+.pin{display:inline-block;width:12px;height:12px;border-radius:50%;background:#aabbd0;border:2px solid #e1eaf4;cursor:crosshair;vertical-align:middle}
+.pin.high{background:#36e69a}
+.pin.low{background:#e17a72}
+.inputgate{border-color:#5cc7df}
+.led{border-color:#e6b85e}
+.led.on{background:#4a3b1a;box-shadow:0 0 15px #e8ba52}
+.info{color:#aabbd0;font-size:13px;margin:10px 0}
+#message{color:#74e3ad;min-height:20px}
+</style>
+</head>
+<body>
+<header>
+<h1>GateCraft</h1>
+<p>Digital Logic Simulator · Vanilla JavaScript</p>
+</header>
+<main>
+<div class="toolbar">
+<button data-add="AND">AND Gate</button>
+<button data-add="OR">OR Gate</button>
+<button data-add="NOT">NOT Gate</button>
+<button data-add="XOR">XOR Gate</button>
+<button data-add="INPUT">Toggle Input</button>
+<button data-add="LED">LED Output</button>
+</div>
+<div class="controls">
+<button id="play">Play</button>
+<button id="pause">Pause</button>
+<button id="step">Single Step</button>
+<label>Tick speed:
+<select id="speed">
+<option value="1000">Slow</option>
+<option value="500" selected>Normal</option>
+<option value="150">Fast</option>
+</select>
+</label>
+<button id="preset">Load SR Latch</button>
+<button id="save">Save JSON</button>
+<button id="load">Load JSON</button>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<button id="clear">Clear Board</button>
+</div>
+<div class="info">To connect: click an output pin, then click an input pin. Click a wire to delete it. Drag components to move them.</div>
+<div id="message">Ready. Add a component to begin.</div>
+<div id="board"><div id="workspace">
+<svg id="wireLayer" viewBox="0 0 1100 800"></svg>
+</div></div>
+</main>
+<script>
+const board=document.getElementById("board");
+const workspace=document.getElementById("workspace");
+const svg=document.getElementById("wireLayer");
+const message=document.getElementById("message");
+let gates=[],wires=[],nextId=1;
+let selectedOutput=null,running=false,timer=null,drag=null;
+
+function say(s){message.textContent=s}
+function gateById(id){return gates.find(g=>g.id===id)}
+function makeGate(type,x=100,y=100,value=0){
+ const id=nextId++;
+ const g={id,type,x,y,value:value?1:0,out:0};
+ gates.push(g);draw();return g;
+}
+function inputsFor(g){return wires.filter(w=>w.to===g.id).map(w=>gateById(w.from)?.out??0)}
+function evaluate(type,a,b){
+ if(type==="AND")return a&&b?1:0;
+ if(type==="OR")return a||b?1:0;
+ if(type==="NOT")return a?0:1;
+ if(type==="XOR")return a!==b?1:0;
+ return 0;
+}
+function pinPoint(g,output){
+ return {x:g.x+(output?115:0),y:g.y+38};
+}
+function draw(){
+ workspace.querySelectorAll(".gate").forEach(e=>e.remove());
+ svg.innerHTML="";
+ wires.forEach((w,index)=>{
+  const a=gateById(w.from),b=gateById(w.to);
+  if(!a||!b)return;
+  const p=pinPoint(a,true),q=pinPoint(b,false);
+  const line=document.createElementNS("http://www.w3.org/2000/svg","path");
+  const mid=(p.x+q.x)/2;
+  line.setAttribute("d",`M${p.x} ${p.y} C${mid} ${p.y},${mid} ${q.y},${q.x} ${q.y}`);
+  line.setAttribute("class","wire");
+  line.addEventListener("click",()=>{wires.splice(index,1);draw();say("Wire deleted")});
+  svg.appendChild(line);
+ });
+ gates.forEach(g=>{
+  const el=document.createElement("div");
+  el.className="gate "+(g.type==="INPUT"?"inputgate":"")+(g.type==="LED"?" led":"")+(g.type==="LED"&&g.out?" on":"");
+  el.style.left=g.x+"px";el.style.top=g.y+"px";
+  const name=document.createElement("strong");name.textContent=g.type+" #"+g.id;
+  const detail=document.createElement("small");
+  detail.textContent=g.type==="INPUT"?"Switch: "+g.value:g.type==="LED"?"Output: "+g.out:"Output: "+g.out;
+  const state=document.createElement("span");state.className="state";state.textContent=g.out?"HIGH (1)":"LOW (0)";
+  const input=document.createElement("span");input.className="pin "+(inputsFor(g)[0]?"high":"low");
+  const output=document.createElement("span");output.className="pin "+(g.out?"high":"low");
+  if(g.type!=="INPUT")el.append(input,document.createTextNode(" IN "));
+  el.append(name,detail,state);
+  if(g.type!=="LED")el.append(output,document.createTextNode(" OUT"));
+  input.addEventListener("click",e=>{e.stopPropagation();if(selectedOutput&&selectedOutput!==g.id){if(!wires.some(w=>w.from===selectedOutput&&w.to===g.id)){wires.push({from:selectedOutput,to:g.id});say("Wire connected");}selectedOutput=null;draw();}});
+  output.addEventListener("click",e=>{e.stopPropagation();if(g.type!=="LED"){selectedOutput=g.id;say("Output selected. Now click another gate's input pin.");}});
+  if(g.type==="INPUT")el.addEventListener("dblclick",()=>{g.value=1-g.value;g.out=g.value;draw();say("Input changed to "+g.value);});
+  el.addEventListener("pointerdown",e=>{
+   if(e.target.classList.contains("pin"))return;
+   drag={g,ox:e.clientX-g.x,oy:e.clientY-g.y};
+   el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove",e=>{
+   if(!drag||drag.g!==g)return;
+   g.x=Math.max(0,e.clientX-drag.ox);
+   g.y=Math.max(0,e.clientY-drag.oy);
+   el.style.left=g.x+"px";el.style.top=g.y+"px";drawWiresOnly();
+  });
+  el.addEventListener("pointerup",()=>{drag=null;});
+  workspace.appendChild(el);
+ });
+}
+function drawWiresOnly(){
+ svg.innerHTML="";
+ wires.forEach((w,index)=>{
+  const a=gateById(w.from),b=gateById(w.to);if(!a||!b)return;
+  const p=pinPoint(a,true),q=pinPoint(b,false),m=(p.x+q.x)/2;
+  const line=document.createElementNS("http://www.w3.org/2000/svg","path");
+  line.setAttribute("d",`M${p.x} ${p.y} C${m} ${p.y},${m} ${q.y},${q.x} ${q.y}`);
+  line.setAttribute("class","wire");
+  line.addEventListener("click",()=>{wires.splice(index,1);draw();});
+  svg.appendChild(line);
+ });
+}
+function stepSimulation(){
+ // Double-buffer: every gate reads the previous tick's outputs.
+ const previous=new Map(gates.map(g=>[g.id,g.out]));
+ const next=new Map();
+ gates.forEach(g=>{
+  if(g.type==="INPUT"){next.set(g.id,g.value);return;}
+  const values=wires.filter(w=>w.to===g.id).map(w=>previous.get(w.from)||0);
+  const a=values[0]||0,b=values[1]||0;
+  if(g.type==="LED"){next.set(g.id,a);return;}
+  next.set(g.id,evaluate(g.type,a,b));
+ });
+ gates.forEach(g=>g.out=next.get(g.id)??0);
+ draw();
+}
+function stop(){running=false;clearInterval(timer);timer=null}
+function play(){if(running)return;running=true;timer=setInterval(stepSimulation,Number(document.getElementById("speed").value));}
+document.querySelectorAll("[data-add]").forEach(btn=>btn.addEventListener("click",()=>{
+ const type=btn.dataset.add;
+ makeGate(type,40+(gates.length%5)*150,40+Math.floor(gates.length/5)*115);
+ say(type+" component added");
+}));
+document.getElementById("play").onclick=play;
+document.getElementById("pause").onclick=()=>{stop();say("Simulation paused")};
+document.getElementById("step").onclick=()=>{stop();stepSimulation();say("One simulation tick completed")};
+document.getElementById("speed").onchange=()=>{if(running){stop();play();}};
+document.getElementById("clear").onclick=()=>{stop();gates=[];wires=[];nextId=1;draw();say("Board cleared")};
+document.getElementById("save").onclick=()=>{
+ const data={version:1,nextId,gates,wires};
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="gatecraft-circuit.json";a.click();URL.revokeObjectURL(a.href);
+ say("Circuit exported as JSON");
+};
+document.getElementById("load").onclick=()=>document.getElementById("file").click();
+document.getElementById("file").onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{
+  const data=JSON.parse(await file.text());
+  if(!Array.isArray(data.gates)||!Array.isArray(data.wires))throw Error("Invalid circuit file");
+  stop();gates=data.gates;wires=data.wires;
+  nextId=Math.max(Number(data.nextId)||1,...gates.map(g=>g.id+1),1);
+  draw();say("Circuit imported");
+ }catch(err){say("Could not load JSON: "+err.message);}
+ e.target.value="";
+};
+document.getElementById("preset").onclick=()=>{
+ stop();gates=[];wires=[];nextId=1;
+ const s=makeGate("INPUT",40,100),r=makeGate("INPUT",40,260);
+ const q=makeGate("OR",300,100),qb=makeGate("OR",300,260);
+ const nq=makeGate("NOT",470,100),nqb=makeGate("NOT",470,260);
+ const ledQ=makeGate("LED",650,100),ledQB=makeGate("LED",650,260);
+ wires=[
+  {from:s.id,to:q.id},{from:nqb.id,to:q.id},
+  {from:r.id,to:qb.id},{from:nq.id,to:qb.id},
+  {from:q.id,to:nq.id},{from:qb.id,to:nqb.id},
+  {from:nq.id,to:ledQ.id},{from:nqb.id,to:ledQB.id}
+ ];
+ draw();say("SR latch preset loaded. Toggle inputs by double-clicking them.");
+};
+function saveLocal(){
+ try{localStorage.setItem("gatecraft-circuit",JSON.stringify({nextId,gates,wires}));}
+ catch(e){say("Local save unavailable");}
+}
+setInterval(saveLocal,2000);
+const saved=localStorage.getItem("gatecraft-circuit");
+if(saved){try{const data=JSON.parse(saved);gates=data.gates||[];wires=data.wires||[];nextId=data.nextId||1;}catch(e){}}
+draw();
+</script>
+</body>
+</html>
